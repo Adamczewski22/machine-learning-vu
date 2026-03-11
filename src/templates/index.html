@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Chess</title>
+  <style>
+    html, body {
+      height: 100%;
+      margin: 0;
+    }
+
+    body {
+      background: black;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: sans-serif;
+    }
+
+    chess-board {
+      width: 420px;
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <chess-board id="board" position="start" draggable-pieces></chess-board>
+
+  <script type="module">
+    import { Chess } from 'https://cdn.jsdelivr.net/npm/chess.js@latest/+esm'
+    import 'https://unpkg.com/chessboard-element?module'
+
+    const game = new Chess()
+
+    window.addEventListener('DOMContentLoaded', () => {
+      const boardEl = document.getElementById('board')
+
+      boardEl.addEventListener('drop', async (e) => {
+        const move = `${e.detail.source}${e.detail.target}`
+
+        const localMove = game.move({
+          from: e.detail.source,
+          to: e.detail.target,
+          promotion: 'q'
+        })
+
+        if (!localMove) {
+          boardEl.setPosition(game.fen())
+          return
+        }
+
+        const res = await fetch(`/move/${move}`)
+        const data = await res.json()
+
+        if (data.fen) {
+          game.load(data.fen)
+          boardEl.setPosition(data.fen)
+        } else {
+          game.undo()
+          boardEl.setPosition(game.fen())
+        }
+      })
+    })
+  </script>
+</body>
+</html>

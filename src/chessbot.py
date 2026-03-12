@@ -4,84 +4,63 @@ import tensorflow as tf
 import numpy as np
 import chess
 
-model = load_model("models/chess_bot_v1.keras")
+from utils import board_to_tensor, move_to_index
 
-PIECE_IDXS = {
-    chess.PAWN: 0,
-    chess.KNIGHT: 1,
-    chess.BISHOP: 2,
-    chess.ROOK: 3,
-    chess.QUEEN: 4,
-    chess.KING: 5,
-}
-
-
-def en_passant_exists(board: chess.Board) -> bool:
-    if board.ep_square is None:
-        return False
-    return any(board.is_en_passant(m) for m in board.legal_moves)
-
-
-def board_to_tensor(board: chess.Board) -> np.ndarray:
-    """Encodes the board and all required information within a 3-tensor"""
-    C = 16
-    tensor = np.zeros((C, 8, 8), dtype=np.uint8)
-
-    # Add a plane for each piece
-    for square, piece in board.piece_map().items():
-        # Get coordinates
-        file = chess.square_file(square)
-        rank = chess.square_rank(square)
-        row = 7 - rank
-        col = file
-        
-        # Set position in the corresponding plane
-        piece_idx = PIECE_IDXS[piece.piece_type]
-        if piece.color == chess.BLACK:
-            piece_idx += 6
-            
-        tensor[piece_idx, row, col] = 1
-    
-    # Add kingside castle rights plane
-    kingside_castle_rights = board.has_kingside_castling_rights(board.turn)
-    if kingside_castle_rights:
-        tensor[12] = 1
-    
-    # Add queenside castle rights plane
-    queenside_castle_rights = board.has_queenside_castling_rights(board.turn)
-    if queenside_castle_rights:
-        tensor[13] = 1
-
-    # Add en passant rights plane
-    en_passant_rights = en_passant_exists(board)
-    if en_passant_rights:
-        tensor[14] = 1
-
-    # Add a plane which determines whose turn it is
-    white_turn = board.turn == chess.WHITE
-    if white_turn:
-        tensor[15] = 1
-
-    return tensor
+MODEL_VERSION = 2
+model = load_model(f"models/chess_bot_v{MODEL_VERSION}.keras")
 
 
 def predict_move(board: chess.Board) -> chess.Move:
+    x = board_to_tensor(board)
+    x = np.transpose(x, (1, 2, 0))
+    x = np.expand_dims(x, axis=0)
+
+    logits = model.predict(x, verbose=0)[0]
+
     best_move = None
-    best_p_win = 0
+    best_score = -np.inf
 
     for move in board.legal_moves:
-        next_board = board.copy()
-        next_board.push(move)
-
-        x = board_to_tensor(next_board)
-        x = np.transpose(x, (1, 2, 0))   # (16, 8, 8) -> (8, 8, 16)
-        x = np.expand_dims(x, axis=0)     # (8, 8, 16) -> (1, 8, 8, 16)
-
-        p_loose = float(tf.sigmoid(model.predict(x)[0][0]).numpy())
-        p_win = 1 - p_loose
-        
-        if p_win > best_p_win:
+        idx = move_to_index(move)
+        score = logits[idx]
+        if score > best_score:
+            best_score = score
             best_move = move
-            best_p_win = p_win
 
     return best_move
+
+
+test_positions = {
+    # Openings
+    "Start": chess.Board(),
+    "After 1.e4": chess.Board("rnbqkbnr/pppppppp/8/8/4P3/8/PPPP1PPP/RNBQKBNR b KQkq - 0 1"),
+    "After 1.d4": chess.Board("rnbqkbnr/pppppppp/8/8/3P4/8/PPP1PPPP/RNBQKBNR b KQkq - 0 1"),
+    "After 1.e4 e5 2.Nf3 Nc6 3.Bc4": chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 2 3"),
+    "Sicilian after 1.e4 c5 2.Nf3": chess.Board("rnbqkbnr/pp1ppppp/8/2p5/4P3/5N2/PPPP1PPP/RNBQKB1R b KQkq - 1 2"),
+    "Queen's Gambit after 1.d4 d5 2.c4": chess.Board("rnbqkbnr/ppp1pppp/8/3p4/2PP4/8/PP2PPPP/RNBQKBNR b KQkq - 0 2"),
+
+    # Early middlegame
+    "Ruy Lopez": chess.Board("r1bqk1nr/pppp1ppp/2n5/1Bb1p3/4P3/5N2/PPPP1PPP/RNBQ1RK1 b kq - 5 5"),
+    "Italian middlegame": chess.Board("r1bq1rk1/ppp2ppp/2n2n2/3pp3/2BPP3/2P2N2/PP3PPP/RNBQ1RK1 w - - 0 8"),
+    "Queen's Gambit Declined structure": chess.Board("rnbq1rk1/pp3ppp/4pn2/2pp4/3P4/2N1PN2/PP3PPP/R1BQKB1R w KQ - 0 7"),
+
+    # Tactical / mixed
+    "Simple tactical position": chess.Board("r1bqkbnr/pppp1ppp/2n5/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R b KQkq - 2 3"),
+    "Castled kings, active pieces": chess.Board("r2q1rk1/ppp2ppp/2npbn2/3Np3/2B1P3/2N5/PPP2PPP/R1BQ1RK1 b - - 0 9"),
+
+    # Endgames
+    "King and pawn endgame": chess.Board("8/8/8/3k4/3P4/8/4K3/8 w - - 0 1"),
+    "Rook endgame": chess.Board("8/8/3k4/8/3K4/8/4R3/7r w - - 0 1"),
+}
+
+
+# Run this for tests
+"""
+for name, board in test_positions.items():
+    print(name)
+    print(board)
+    print("Prediction:", predict_move(board))
+    print()"""
+
+# Simple test
+# print(predict_move(chess.Board()))

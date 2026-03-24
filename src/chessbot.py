@@ -2,20 +2,34 @@ from tensorflow import sigmoid
 from tensorflow.keras.models import load_model
 import tensorflow as tf
 import numpy as np
+import torch
 import chess
 
 from utils import board_to_tensor, move_to_index
+from models.chess_bot_eg import Model
 
 MODEL_VERSION = 2
-model = load_model(f"models/chess_bot_v{MODEL_VERSION}.keras")
+
+#model = load_model(f"models/chess_bot_v{MODEL_VERSION}.keras")
+
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+model = Model()
+model.load_state_dict(torch.load("models/weights_eg.pth", map_location=device))
+model.eval()
 
 
 def predict_move(board: chess.Board) -> chess.Move:
-    x = board_to_tensor(board)
-    x = np.transpose(x, (1, 2, 0))
-    x = np.expand_dims(x, axis=0)
+    # x = board_to_tensor(board) # keras
+    x = torch.from_numpy(board_to_tensor(board)).float().unsqueeze(0).to(device)
+    # x = np.transpose(x, (1, 2, 0)) # keras
+    # x = np.expand_dims(x, axis=0) # keras
 
-    logits = model.predict(x, verbose=0)[0]
+    x = torch.tensor(x, device=device)
+
+    with torch.no_grad():
+        logits = model(x)[0].cpu().numpy() 
+
+    # logits = model.predict(x, verbose=0)[0] # keras
 
     best_move = None
     best_score = -np.inf

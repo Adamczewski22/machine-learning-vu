@@ -19,7 +19,7 @@ def en_passant_exists(board: chess.Board) -> bool:
 
 def board_to_tensor(board: chess.Board, elo: int = 1800) -> np.ndarray:
     """Encodes the board and all required information within a 3-tensor"""
-    C = 17
+    C = 16
     tensor = np.zeros((C, 8, 8), dtype=np.uint8)
 
     # Add a plane for each piece
@@ -57,10 +57,11 @@ def board_to_tensor(board: chess.Board, elo: int = 1800) -> np.ndarray:
     if white_turn:
         tensor[15] = 1
 
+    """
     # Add ELO 
     scaled_elo = int(elo / 12.0) # Scale ELO to fit within uint8 (0-255)
     scaled_elo = max(0, min(255, scaled_elo))
-    tensor[16] = scaled_elo
+    tensor[16] = scaled_elo"""
 
     return tensor
 
